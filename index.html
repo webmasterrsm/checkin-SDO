@@ -12,7 +12,7 @@
   #cam { position: fixed; inset: 0; z-index: 10; background: #000; display: none; flex-direction: column; }
   #cam.on { display: flex; }
   #camVideo { flex: 1; min-height: 0; width: 100%; object-fit: cover; background: #000; }
-  #camMsg { position: absolute; top: 40%; left: 0; right: 0; padding: 0 24px; text-align: center; color: #fff; font-size: 1rem; line-height: 1.6; }
+  #camMsg { position: absolute; top: 40%; left: 0; right: 0; box-sizing: border-box; padding: 0 24px; text-align: center; color: #fff; font-size: 1rem; line-height: 1.6; }
   #camBar { display: flex; align-items: center; justify-content: space-between; padding: 16px 24px calc(16px + env(safe-area-inset-bottom)); background: #0f172a; }
   #camBar > * { flex: 1; }
   #camCancel { background: none; border: 0; color: #e2e8f0; font-size: 1.05rem; text-align: left; padding: 12px 0; }
@@ -21,6 +21,8 @@
   #camShot:disabled { opacity: .4; }
   #camRetry { display: none; margin: 18px auto 0; padding: 16px 28px; border: 0; border-radius: 14px; background: #2563eb; color: #fff; font-size: 1.1rem; font-weight: 700; }
   #camRetry.on { display: block; }
+  #camIos { display: none; box-sizing: border-box; max-width: 100%; margin: 12px auto 0; padding: 14px 24px; border: 2px solid #fff; border-radius: 14px; background: transparent; color: #fff; font-size: 1.05rem; font-weight: 700; }
+  #camIos.on { display: inline-block; }
   #camVer { position: absolute; top: 8px; right: 10px; color: #64748b; font-size: .7rem; }
   #dbg { display: none; position: fixed; left: 0; right: 0; bottom: 0; z-index: 20; max-height: 38%; overflow: auto; margin: 0; padding: 8px 10px; background: rgba(0,0,0,.88); color: #86efac; font: 11px/1.45 monospace; white-space: pre-wrap; word-break: break-word; }
   #dbg.on { display: block; }
@@ -35,8 +37,8 @@
 <!-- กล้อง: เปิดจากหน้านี้ เพราะ Google ไม่ให้สิทธิ์กล้องกับหน้า Apps Script -->
 <div id="cam" role="dialog" aria-label="ถ่ายรูป">
   <video id="camVideo" autoplay playsinline muted></video>
-  <div id="camMsg"><div id="camText"></div><button type="button" id="camRetry">📷 แตะที่นี่เพื่อเปิดกล้อง</button><div id="camDiag"></div></div>
-  <div id="camVer">sdo v1</div>
+  <div id="camMsg"><div id="camText"></div><button type="button" id="camRetry">📷 แตะที่นี่เพื่อเปิดกล้อง</button><label id="camIos">📱 ถ่ายด้วยกล้องของ iPhone<input id="camFile" type="file" accept="image/*" capture="environment" hidden></label><div id="camDiag"></div></div>
+  <div id="camVer">sdo v2</div>
   <div id="camBar">
     <button type="button" id="camCancel">ยกเลิก</button>
     <button type="button" id="camShot" aria-label="ถ่ายรูป"></button>
@@ -64,7 +66,7 @@
   }
   if (DEBUG) {
     dbgEl.classList.add('on');
-    log('sdo v1', navigator.userAgent);
+    log('sdo v2', navigator.userAgent);
     log('mediaDevices:', !!(navigator.mediaDevices && navigator.mediaDevices.getUserMedia), '| secure:', window.isSecureContext);
     window.addEventListener('error', function (e) { log('JS ERROR:', e.message, e.lineno); });
     window.addEventListener('unhandledrejection', function (e) { log('REJECT:', String(e.reason)); });
@@ -85,6 +87,10 @@
   var retryBtn = document.getElementById('camRetry');
   var diag = document.getElementById('camDiag');
   var shotBtn = document.getElementById('camShot');
+  var iosBtn = document.getElementById('camIos');
+  var fileIn = document.getElementById('camFile');
+  // iPhone/iPad: ช่องเลือกไฟล์แบบ capture จะเปิดกล้องถ่ายใหม่ทันที (ไม่ไปคลังรูป) ใช้เป็นทางสำรองเมื่อกล้องสดในหน้าเว็บใช้ไม่ได้
+  var IS_IOS = /iP(hone|ad|od)/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
   var stream = null;
   var req = null;        // คำขอถ่ายรูปที่ค้างอยู่ { id, source, origin }
   var tries = 0, retryTimer = null;
@@ -109,6 +115,7 @@
     msg.textContent = '';
     diag.textContent = '';
     retryBtn.classList.remove('on');
+    iosBtn.classList.remove('on');
   }
   function finish(data) {
     var r = req;
@@ -131,6 +138,14 @@
   function openCam(isRetry) {
     if (isRetry !== true) tries = 0;
     if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+      if (IS_IOS) {
+        cam.classList.add('on');
+        shotBtn.disabled = true;
+        msg.textContent = 'แตะปุ่มด้านล่างเพื่อถ่ายรูปด้วยกล้องของ iPhone';
+        iosBtn.classList.add('on');
+        log('no getUserMedia -> iOS file capture');
+        return;
+      }
       return finish({ type: 'pdc-cam-error', message: 'เบราว์เซอร์นี้เปิดกล้องไม่ได้' });
     }
     cam.classList.add('on');
@@ -164,6 +179,7 @@
           : errText(e);
         diag.textContent = '[' + (e && e.name || '?') + ': ' + (e && e.message || '') + ' | try=' + tries + ']';
         retryBtn.classList.add('on');
+        if (IS_IOS) iosBtn.classList.add('on');
         // ลองเองอีก 1 ครั้ง เผื่อผู้ใช้เพิ่งกดอนุญาต
         if (denied && tries === 1) retryTimer = setTimeout(function () { if (req && !stream) openCam(true); }, 1500);
       });
@@ -184,6 +200,28 @@
     c.getContext('2d').drawImage(video, 0, 0, c.width, c.height);
     finish({ type: 'pdc-cam-photo', data: c.toDataURL('image/jpeg', QUALITY) });
   });
+  fileIn.addEventListener('change', function () {
+    var f = fileIn.files && fileIn.files[0];
+    fileIn.value = '';
+    if (!f || !req) return;
+    msg.textContent = 'กำลังเตรียมรูป…';
+    var url = URL.createObjectURL(f);
+    var img = new Image();
+    img.onload = function () {
+      var w = img.naturalWidth, h = img.naturalHeight;
+      var scale = Math.min(1, MAX_SIDE / Math.max(w, h));
+      var c = document.createElement('canvas');
+      c.width = Math.round(w * scale);
+      c.height = Math.round(h * scale);
+      c.getContext('2d').drawImage(img, 0, 0, c.width, c.height);
+      URL.revokeObjectURL(url);
+      log('iOS photo', c.width + 'x' + c.height);
+      finish({ type: 'pdc-cam-photo', data: c.toDataURL('image/jpeg', QUALITY) });
+    };
+    img.onerror = function () { URL.revokeObjectURL(url); msg.textContent = 'อ่านรูปไม่ได้ กรุณาถ่ายใหม่'; };
+    img.src = url;
+  });
+
   document.getElementById('camCancel').addEventListener('click', function () {
     finish({ type: 'pdc-cam-cancel' });
   });
